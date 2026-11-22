@@ -13,31 +13,31 @@ import {
   shear,
   transformPoint,
   formatNumber,
-} from './math.js';
+} from "./math.js";
 
 /** Initializes a single AEM block instance; its DOM and state are fully isolated. */
 export function initCubeTransform(
   block,
   prefix,
-  initialProjection = 'perspective',
+  initialProjection = "perspective",
 ) {
   const $ = (selector) =>
     block.querySelector(
-      selector.startsWith('#') ? `#${prefix}-${selector.slice(1)}` : selector,
+      selector.startsWith("#") ? `#${prefix}-${selector.slice(1)}` : selector,
     );
   const I = identity;
   const mul = multiply;
   const trans = translate;
   const point = transformPoint;
   const fmt = formatNumber;
-  const host = $('#canvas-container');
-  const canvas = document.createElement('canvas');
-  canvas.setAttribute('aria-label', 'Etkileşimli 3 boyutlu küp');
+  const host = $("#canvas-container");
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-label", "Etkileşimli 3 boyutlu küp");
   canvas.style.cssText =
-    'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
+    "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none";
   host.prepend(canvas);
-  const ctx = canvas.getContext('2d');
-  const status = $('#canvas-status');
+  const ctx = canvas.getContext("2d");
+  const status = $("#canvas-status");
 
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const minus = (a, b) => a.map((v, i) => v - b[i]);
@@ -63,12 +63,12 @@ export function initCubeTransform(
     [-0.8, 0.8, 0.8],
   ];
   const faces = [
-    { ids: [5, 1, 2, 6], color: '#21d69b' },
-    { ids: [0, 4, 7, 3], color: '#0d7760' },
-    { ids: [7, 6, 2, 3], color: '#3b85ff' },
-    { ids: [0, 1, 5, 4], color: '#1e4cbd' },
-    { ids: [4, 5, 6, 7], color: '#ff4e58' },
-    { ids: [1, 0, 3, 2], color: '#a62242' },
+    { ids: [5, 1, 2, 6], color: "#21d69b" },
+    { ids: [0, 4, 7, 3], color: "#0d7760" },
+    { ids: [7, 6, 2, 3], color: "#3b85ff" },
+    { ids: [0, 1, 5, 4], color: "#1e4cbd" },
+    { ids: [4, 5, 6, 7], color: "#ff4e58" },
+    { ids: [1, 0, 3, 2], color: "#a62242" },
   ];
   const cubeEdges = [
     [0, 1],
@@ -85,17 +85,18 @@ export function initCubeTransform(
     [3, 7],
   ];
   const shearLabels = {
-    x: 'X′ = X + k₁Y + k₂Z',
-    y: 'Y′ = Y + k₁X + k₂Z',
-    z: 'Z′ = Z + k₁X + k₂Y',
+    x: "X′ = X + k₁Y + k₂Z",
+    y: "Y′ = Y + k₁X + k₂Z",
+    z: "Z′ = Z + k₁X + k₂Y",
   };
   let matrix = I();
   const history = [];
   let wire = false,
-    axesOn = false,
-    ortho = initialProjection === 'orthographic';
-  let yaw = 0.64,
-    pitch = 0.42,
+    axesOn = true,
+    ortho = initialProjection === "orthographic";
+  // Kamera +Z tarafından bakar: ilk ekranda yalnızca kırmızı ön yüz görünür.
+  let yaw = 0,
+    pitch = 0,
     radius = 8,
     orthoZoom = 1;
   let target = [0, 0, 0];
@@ -147,23 +148,64 @@ export function initCubeTransform(
       lineSegment(
         project([-4, -1.8, n], c),
         project([4, -1.8, n], c),
-        'rgba(124,150,182,.14)',
+        "rgba(124,150,182,.14)",
       );
       lineSegment(
         project([n, -1.8, -4], c),
         project([n, -1.8, 4], c),
-        'rgba(124,150,182,.14)',
+        "rgba(124,150,182,.14)",
       );
     }
-    for (const [p, color] of [
-      [[2.7, 0, 0], '#ff566a'],
-      [[0, 2.7, 0], '#29d394'],
-      [[0, 0, 2.7], '#5189ff'],
+    for (const [start, end, color] of [
+      [[0, 0, 0], [2.7, 0, 0], "#ff566a"],
+      [[0, 0, 0], [0, 2.7, 0], "#29d394"],
+      // +Z kameraya yakın, -Z uzaktır. Mavi çizgi bu sırayla çizilir.
+      [[0, 0, 2.7], [0, 0, -2.7], "#5189ff"],
     ]) {
-      lineSegment(project([0, 0, 0], c), project(p, c), color, 2);
+      lineSegment(project(start, c), project(end, c), color, 2);
     }
     ctx.restore();
   }
+
+  // Tam önden bakıldığında gerçek Z ekseni bir noktaya izdüşer.
+  // Bu sabit ekran göstergesi derinlik yönünü açıklamak içindir;
+  // dönüşüm matrislerine veya 3B sahne koordinatlarına müdahale etmez.
+  function drawDepthGuide() {
+    if (!axesOn) return;
+    const boxWidth = Math.min(172, Math.max(118, width - 24));
+    const x = Math.max(8, width - boxWidth - 14);
+    const y = Math.max(8, height - 80);
+    ctx.save();
+    ctx.fillStyle = "rgba(8, 19, 38, 0.82)";
+    ctx.fillRect(x, y, boxWidth, 68);
+    ctx.strokeStyle = "rgba(81, 137, 255, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, boxWidth - 1, 67);
+    ctx.fillStyle = "#b7d0ff";
+    ctx.font = "600 11px Arial, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Z: yakın → uzak", x + 10, y + 15);
+    const start = { x: x + 30, y: y + 43 };
+    const end = { x: x + boxWidth - 28, y: y + 34 };
+    lineSegment(start, end, "#5189ff", 2.5);
+    const angle = Math.atan2(end.y - start.y, end.x - start.x);
+    for (const delta of [-0.5, 0.5]) {
+      ctx.beginPath();
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(
+        end.x - 10 * Math.cos(angle + delta),
+        end.y - 10 * Math.sin(angle + delta),
+      );
+      ctx.strokeStyle = "#5189ff";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+    ctx.fillText("+Z", x + 10, y + 59);
+    ctx.textAlign = "right";
+    ctx.fillText("−Z", x + boxWidth - 10, y + 59);
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, width, height);
     const c = camera();
@@ -176,16 +218,17 @@ export function initCubeTransform(
         lineSegment(
           projections[i],
           projections[j],
-          'rgba(164,195,255,.84)',
+          "rgba(164,195,255,.84)",
           1.8,
         );
       }
       for (const p of projections) {
         ctx.beginPath();
         ctx.arc(p.x, p.y, 2.3, 0, Math.PI * 2);
-        ctx.fillStyle = '#d6e4ff';
+        ctx.fillStyle = "#d6e4ff";
         ctx.fill();
       }
+      drawDepthGuide();
       return;
     }
     const winding = determinantSign(matrix);
@@ -202,7 +245,7 @@ export function initCubeTransform(
       })
       .filter((f) => f.visible)
       .sort((a, b) => b.depth - a.depth);
-    ctx.lineJoin = 'round';
+    ctx.lineJoin = "round";
     for (const f of painted) {
       ctx.beginPath();
       f.ids.forEach((i, n) => {
@@ -216,10 +259,11 @@ export function initCubeTransform(
       ctx.shadowBlur = 15;
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(235,244,255,.28)';
+      ctx.strokeStyle = "rgba(235,244,255,.28)";
       ctx.lineWidth = 1.3;
       ctx.stroke();
     }
+    drawDepthGuide();
   }
   function resize() {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -231,20 +275,20 @@ export function initCubeTransform(
     render();
   }
   const resizeObserver =
-    typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
   if (resizeObserver) resizeObserver.observe(host);
-  else window.addEventListener('resize', resize);
+  else window.addEventListener("resize", resize);
   function message(text) {
     status.textContent = text;
   }
   function getNums(...ids) {
     return ids.map((id) => {
-      const el = $('#' + id);
+      const el = $("#" + id);
       const raw = el.value.trim(),
         n = Number(raw);
       if (!raw || !Number.isFinite(n) || Math.abs(n) > 100000) {
         el.focus();
-        throw Error('Geçerli bir sayı girin (−100000 ile 100000 arası).');
+        throw Error("Geçerli bir sayı girin (−100000 ile 100000 arası).");
       }
       return n;
     });
@@ -256,16 +300,16 @@ export function initCubeTransform(
     try {
       await callback();
     } catch (error) {
-      message('Hata: ' + error.message);
+      message("Hata: " + error.message);
     }
   }
   function table() {
-    const tb = $('#matrix-table tbody');
+    const tb = $("#matrix-table tbody");
     tb.replaceChildren();
     for (let r = 0; r < 4; r++) {
-      const tr = document.createElement('tr');
+      const tr = document.createElement("tr");
       for (let c = 0; c < 4; c++) {
-        const td = document.createElement('td');
+        const td = document.createElement("td");
         td.textContent = fmt(matrix[r * 4 + c]);
         tr.append(td);
       }
@@ -273,12 +317,12 @@ export function initCubeTransform(
     }
   }
   function historyUi() {
-    const ol = $('#history-list');
+    const ol = $("#history-list");
     ol.replaceChildren();
     if (history.length === 0) {
-      const li = document.createElement('li');
-      li.className = 'empty-history';
-      li.textContent = 'Henüz dönüşüm uygulanmadı.';
+      const li = document.createElement("li");
+      li.className = "empty-history";
+      li.textContent = "Henüz dönüşüm uygulanmadı.";
       ol.append(li);
     }
     for (
@@ -286,14 +330,14 @@ export function initCubeTransform(
       i >= Math.max(0, history.length - 5);
       i--
     ) {
-      const li = document.createElement('li');
+      const li = document.createElement("li");
       li.textContent = history[i].label;
-      const count = document.createElement('span');
-      count.textContent = '#' + (i + 1);
+      const count = document.createElement("span");
+      count.textContent = "#" + (i + 1);
       li.append(count);
       ol.append(li);
     }
-    $('#undo-btn').disabled = history.length === 0;
+    $("#undo-btn").disabled = history.length === 0;
   }
   function apply(t, label) {
     history.push({ before: [...matrix], label });
@@ -301,58 +345,58 @@ export function initCubeTransform(
     table();
     historyUi();
     render();
-    message('Uygulandı: ' + label);
+    message("Uygulandı: " + label);
   }
-  $('#translate-btn').addEventListener('click', () =>
+  $("#translate-btn").addEventListener("click", () =>
     act(() => {
-      const [x, y, z] = getNums('tx', 'ty', 'tz');
+      const [x, y, z] = getNums("tx", "ty", "tz");
       apply(trans(x, y, z), `Öteleme (${fmt(x)}, ${fmt(y)}, ${fmt(z)})`);
     }),
   );
-  $('#rotate-btn').addEventListener('click', () =>
+  $("#rotate-btn").addEventListener("click", () =>
     act(() => {
-      const [x, y, z] = getNums('rx', 'ry', 'rz');
-      const p = $('#arbitrary').checked ? getNums('px', 'py', 'pz') : [0, 0, 0];
+      const [x, y, z] = getNums("rx", "ry", "rz");
+      const p = $("#arbitrary").checked ? getNums("px", "py", "pz") : [0, 0, 0];
       apply(rotate(x, y, z, p), `Döndürme (${x}°, ${y}°, ${z}°)`);
     }),
   );
-  $('#arbitrary').addEventListener('change', (e) => {
-    $('#pivot-controls').classList.toggle('is-disabled', !e.target.checked);
-    for (const id of ['px', 'py', 'pz'])
-      $('#' + id).disabled = !e.target.checked;
+  $("#arbitrary").addEventListener("change", (e) => {
+    $("#pivot-controls").classList.toggle("is-disabled", !e.target.checked);
+    for (const id of ["px", "py", "pz"])
+      $("#" + id).disabled = !e.target.checked;
   });
-  $('#pivot-controls').classList.add('is-disabled');
-  $('#keep-ratio').addEventListener('change', (e) => {
+  $("#pivot-controls").classList.add("is-disabled");
+  $("#keep-ratio").addEventListener("change", (e) => {
     if (e.target.checked) {
-      $('#sy').value = $('#sx').value;
-      $('#sz').value = $('#sx').value;
+      $("#sy").value = $("#sx").value;
+      $("#sz").value = $("#sx").value;
     }
   });
-  for (const id of ['sx', 'sy', 'sz'])
-    $('#' + id).addEventListener('input', (e) => {
-      if (!$('#keep-ratio').checked) return;
-      for (const other of ['sx', 'sy', 'sz'])
-        if (other !== id) $('#' + other).value = e.target.value;
+  for (const id of ["sx", "sy", "sz"])
+    $("#" + id).addEventListener("input", (e) => {
+      if (!$("#keep-ratio").checked) return;
+      for (const other of ["sx", "sy", "sz"])
+        if (other !== id) $("#" + other).value = e.target.value;
     });
-  $('#scale-btn').addEventListener('click', () =>
+  $("#scale-btn").addEventListener("click", () =>
     act(() => {
-      const [x, y, z] = getNums('sx', 'sy', 'sz');
+      const [x, y, z] = getNums("sx", "sy", "sz");
       apply(scale(x, y, z), `Ölçekleme (${fmt(x)}, ${fmt(y)}, ${fmt(z)})`);
     }),
   );
-  $('#mirror-btn').addEventListener('click', () => {
-    const axis = checked('mirror-axis');
+  $("#mirror-btn").addEventListener("click", () => {
+    const axis = checked("mirror-axis");
     apply(mirror(axis), `${axis.toUpperCase()} eksenine göre aynalama`);
   });
   block.querySelectorAll(`input[name="${prefix}-shear-axis"]`).forEach((r) =>
-    r.addEventListener('change', () => {
-      $('#shear-explanation').textContent = shearLabels[checked('shear-axis')];
+    r.addEventListener("change", () => {
+      $("#shear-explanation").textContent = shearLabels[checked("shear-axis")];
     }),
   );
-  $('#shear-btn').addEventListener('click', () =>
+  $("#shear-btn").addEventListener("click", () =>
     act(() => {
-      const [a, b] = getNums('sh1', 'sh2');
-      const axis = checked('shear-axis');
+      const [a, b] = getNums("sh1", "sh2");
+      const axis = checked("shear-axis");
       apply(
         shear(axis, a, b),
         `${axis.toUpperCase()} kaydırma (k₁=${fmt(a)}, k₂=${fmt(b)})`,
@@ -360,134 +404,134 @@ export function initCubeTransform(
     }),
   );
   function updateOptions() {
-    $('#wireframe-label').textContent = wire ? 'Tel kafes' : 'Katı yüzey';
-    $('#projection-label').textContent = ortho ? 'Ortografik' : 'Perspektif';
-    $('#axes-label').textContent = axesOn ? 'Açık' : 'Kapalı';
-    $('#wireframe-btn').setAttribute('aria-pressed', String(wire));
-    $('#projection-btn').setAttribute('aria-pressed', String(ortho));
-    $('#axes-btn').setAttribute('aria-pressed', String(axesOn));
+    $("#wireframe-label").textContent = wire ? "Tel kafes" : "Katı yüzey";
+    $("#projection-label").textContent = ortho ? "Ortografik" : "Perspektif";
+    $("#axes-label").textContent = axesOn ? "Açık" : "Kapalı";
+    $("#wireframe-btn").setAttribute("aria-pressed", String(wire));
+    $("#projection-btn").setAttribute("aria-pressed", String(ortho));
+    $("#axes-btn").setAttribute("aria-pressed", String(axesOn));
     render();
   }
-  $('#wireframe-btn').addEventListener('click', () => {
+  $("#wireframe-btn").addEventListener("click", () => {
     wire = !wire;
     updateOptions();
-    message(wire ? 'Tel kafes görünümü etkin.' : 'Katı yüzey görünümü etkin.');
+    message(wire ? "Tel kafes görünümü etkin." : "Katı yüzey görünümü etkin.");
   });
-  $('#projection-btn').addEventListener('click', () => {
+  $("#projection-btn").addEventListener("click", () => {
     ortho = !ortho;
     updateOptions();
     message(
-      ortho ? 'Ortografik projeksiyon etkin.' : 'Perspektif projeksiyon etkin.',
+      ortho ? "Ortografik projeksiyon etkin." : "Perspektif projeksiyon etkin.",
     );
   });
-  $('#axes-btn').addEventListener('click', () => {
+  $("#axes-btn").addEventListener("click", () => {
     axesOn = !axesOn;
     updateOptions();
     message(
       axesOn
-        ? 'Koordinat eksenleri gösteriliyor.'
-        : 'Koordinat eksenleri gizlendi.',
+        ? "Koordinat eksenleri gösteriliyor."
+        : "Koordinat eksenleri gizlendi.",
     );
   });
   function resetCamera() {
-    yaw = 0.64;
-    pitch = 0.42;
+    yaw = 0;
+    pitch = 0;
     radius = 8;
     orthoZoom = 1;
     target = [0, 0, 0];
     render();
   }
-  $('#camera-reset-btn').addEventListener('click', () => {
+  $("#camera-reset-btn").addEventListener("click", () => {
     resetCamera();
-    message('Kamera başlangıç konumunda.');
+    message("Kamera başlangıç konumunda.");
   });
-  $('#undo-btn').addEventListener('click', () => {
+  $("#undo-btn").addEventListener("click", () => {
     const item = history.pop();
     if (!item) return;
     matrix = item.before;
     table();
     historyUi();
     render();
-    message('Geri alındı: ' + item.label);
+    message("Geri alındı: " + item.label);
   });
-  $('#reset-btn').addEventListener('click', () => {
+  $("#reset-btn").addEventListener("click", () => {
     matrix = I();
     history.length = 0;
     wire = false;
-    axesOn = false;
-    ortho = false;
-    for (const id of ['tx', 'ty', 'tz', 'rx', 'ry', 'rz', 'px', 'py', 'pz'])
-      $('#' + id).value = 0;
-    for (const id of ['sx', 'sy', 'sz']) $('#' + id).value = 1;
-    $('#sh1').value = 0.5;
-    $('#sh2').value = 0;
-    $('#keep-ratio').checked = false;
-    $('#arbitrary').checked = false;
-    $('#arbitrary').dispatchEvent(new Event('change'));
+    axesOn = true;
+    ortho = initialProjection === "orthographic";
+    for (const id of ["tx", "ty", "tz", "rx", "ry", "rz", "px", "py", "pz"])
+      $("#" + id).value = 0;
+    for (const id of ["sx", "sy", "sz"]) $("#" + id).value = 1;
+    $("#sh1").value = 0.5;
+    $("#sh2").value = 0;
+    $("#keep-ratio").checked = false;
+    $("#arbitrary").checked = false;
+    $("#arbitrary").dispatchEvent(new Event("change"));
     $('input[name="' + prefix + '-mirror-axis"][value="x"]').checked = true;
     $('input[name="' + prefix + '-shear-axis"][value="x"]').checked = true;
-    $('#shear-explanation').textContent = shearLabels.x;
+    $("#shear-explanation").textContent = shearLabels.x;
     resetCamera();
     table();
     historyUi();
     updateOptions();
-    message('Tüm dönüşümler ve görünüm sıfırlandı.');
+    message("Tüm dönüşümler ve görünüm sıfırlandı.");
   });
-  $('#copy-matrix-btn').addEventListener('click', () =>
+  $("#copy-matrix-btn").addEventListener("click", () =>
     act(async () => {
       const output = Array.from({ length: 4 }, (_, r) =>
         matrix
           .slice(r * 4, r * 4 + 4)
           .map((n) => fmt(n).padStart(9))
-          .join(' '),
-      ).join('\n');
+          .join(" "),
+      ).join("\n");
       if (navigator.clipboard && window.isSecureContext)
         await navigator.clipboard.writeText(output);
       else {
-        const t = document.createElement('textarea');
+        const t = document.createElement("textarea");
         t.value = output;
         document.body.append(t);
         t.select();
-        const ok = document.execCommand('copy');
+        const ok = document.execCommand("copy");
         t.remove();
-        if (!ok) throw Error('Tarayıcı pano erişimini engelledi.');
+        if (!ok) throw Error("Tarayıcı pano erişimini engelledi.");
       }
-      message('4 × 4 matris panoya kopyalandı.');
+      message("4 × 4 matris panoya kopyalandı.");
     }),
   );
-  $('#snapshot-btn').addEventListener('click', () => {
+  $("#snapshot-btn").addEventListener("click", () => {
     render();
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = '3b-donusum-gorunumu.png';
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = "3b-donusum-gorunumu.png";
     a.click();
-    message('PNG görüntüsü kaydedildi.');
+    message("PNG görüntüsü kaydedildi.");
   });
   const onKeyDown = (e) => {
     if (!block.contains(document.activeElement)) return;
-    if (document.activeElement?.matches('input,textarea,[contenteditable]'))
+    if (document.activeElement?.matches("input,textarea,[contenteditable]"))
       return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      $('#undo-btn').click();
+      $("#undo-btn").click();
     }
   };
-  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener("keydown", onKeyDown);
   // Fare/touch hareketi: sol tuş = kamerayı döndür, Shift + sürükle = kaydır.
   let dragging = false,
     lastX = 0,
     lastY = 0,
     panMode = false;
-  canvas.addEventListener('pointerdown', (e) => {
+  canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 && e.button !== 1) return;
     dragging = true;
     panMode = e.shiftKey || e.button === 1;
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
-    canvas.style.cursor = 'grabbing';
+    canvas.style.cursor = "grabbing";
   });
-  canvas.addEventListener('pointermove', (e) => {
+  canvas.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     const dx = e.clientX - lastX,
       dy = e.clientY - lastY;
@@ -511,13 +555,13 @@ export function initCubeTransform(
   });
   const stopDrag = () => {
     dragging = false;
-    canvas.style.cursor = 'grab';
+    canvas.style.cursor = "grab";
   };
-  canvas.addEventListener('pointerup', stopDrag);
-  canvas.addEventListener('pointercancel', stopDrag);
-  canvas.style.cursor = 'grab';
+  canvas.addEventListener("pointerup", stopDrag);
+  canvas.addEventListener("pointercancel", stopDrag);
+  canvas.style.cursor = "grab";
   canvas.addEventListener(
-    'wheel',
+    "wheel",
     (e) => {
       e.preventDefault();
       const factor = Math.exp(e.deltaY * 0.001);
@@ -535,7 +579,7 @@ export function initCubeTransform(
   // AEM re-decoration / DOM removal cleanup, and explicit disposal for tests.
   return () => {
     resizeObserver?.disconnect();
-    if (!resizeObserver) window.removeEventListener('resize', resize);
-    window.removeEventListener('keydown', onKeyDown);
+    if (!resizeObserver) window.removeEventListener("resize", resize);
+    window.removeEventListener("keydown", onKeyDown);
   };
 }
