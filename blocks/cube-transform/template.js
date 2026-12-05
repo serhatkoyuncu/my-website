@@ -91,6 +91,20 @@ export const template = String.raw`<header class="app-header">
             <small class="help-text" id="shear-explanation">X′ = X + k₁Y + k₂Z</small>
           </section>
 
+          <section class="tool-section shading-section" aria-labelledby="shading-title">
+            <div class="section-heading"><span class="section-icon" aria-hidden="true">◒</span><h2 id="shading-title">Gölgelendirme <span>Shading</span></h2></div>
+            <div class="shading-modes" role="group" aria-label="Gölgelendirme yöntemi">
+              <button type="button" id="shading-flat-btn" class="shading-mode" aria-pressed="false">Flat</button>
+              <button type="button" id="shading-gouraud-btn" class="shading-mode" aria-pressed="false">Gouraud</button>
+              <button type="button" id="shading-phong-btn" class="shading-mode is-active" aria-pressed="true">Phong</button>
+            </div>
+            <p class="shading-description" id="shading-description">Phong: Normal vektörleri enterpole edilir, ışık her pikselde hesaplanır.</p>
+            <div class="shading-range-heading"><label for="light-intensity">Işık şiddeti</label><output id="light-intensity-value" for="light-intensity">1.0</output></div>
+            <input type="range" id="light-intensity" min="0.2" max="1.8" step="0.1" value="1" aria-label="Işık şiddeti" />
+            <div class="shading-range-heading"><label for="shininess">Parlaklık keskinliği</label><output id="shininess-value" for="shininess">48</output></div>
+            <input type="range" id="shininess" min="8" max="96" step="4" value="48" aria-label="Yansıma parlaklığının keskinliği" />
+          </section>
+
           <section class="tool-section display-section" aria-label="Görünüm seçenekleri">
             <div class="section-heading"><span class="section-icon">◫</span><h2>Görünüm <span>Display</span></h2></div>
             <button class="setting-row" id="wireframe-btn" type="button" aria-pressed="false"><span>Tel kafes / Katı yüzey</span><span class="setting-value" id="wireframe-label">Katı yüzey</span></button>

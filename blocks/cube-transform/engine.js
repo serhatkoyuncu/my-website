@@ -14,12 +14,14 @@ import {
   transformPoint,
   formatNumber,
 } from "./math.js";
+import { rasterizeTriangles, parseHexColor, normalize3 } from "./shading.js";
 
 /** Initializes a single AEM block instance; its DOM and state are fully isolated. */
 export function initCubeTransform(
   block,
   prefix,
-  initialProjection = "perspective",
+  initialProjection = "orthographic",
+  initialShading = "phong",
 ) {
   const $ = (selector) =>
     block.querySelector(
@@ -37,6 +39,9 @@ export function initCubeTransform(
     "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none";
   host.prepend(canvas);
   const ctx = canvas.getContext("2d");
+  // Shading tamponu CSS piksel ölçeğinde ayrı çizilir, sonra HiDPI canvas'a taşınır.
+  const shadeCanvas = document.createElement('canvas');
+  const shadeCtx = shadeCanvas.getContext('2d');
   const status = $("#canvas-status");
 
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -99,6 +104,11 @@ export function initCubeTransform(
     pitch = 0,
     radius = 8,
     orthoZoom = 1;
+  const shadingModes = new Set(['flat', 'gouraud', 'phong']);
+  let shadingMode = shadingModes.has(initialShading) ? initialShading : 'phong';
+  const initialMode = shadingMode;
+  let lightIntensity = 1;
+  let shininess = 48;
   let target = [0, 0, 0];
   let width = 1,
     height = 1;
@@ -115,6 +125,8 @@ export function initCubeTransform(
     return { pos, forward, right, up };
   }
   function project(p, c) {
+    // Ortografik projeksiyonda f sabittir: Z ötelemesi kamera zoom'u değildir.
+    // Perspektifte fiziksel izdüşüm gereği Z mesafesi görünen boyutu değiştirir.
     const v = minus(p, c.pos);
     const d = dot(v, c.forward);
     const f = ortho
@@ -185,9 +197,26 @@ export function initCubeTransform(
     ctx.font = "600 11px Arial, sans-serif";
     ctx.textAlign = "left";
     ctx.fillText("Z: yakın → uzak", x + 10, y + 15);
+    // Ortografik görünümde Z ötelemesi nesneyi büyütmez/küçültmez.
+    // Ön bakışta izdüşüm yer değiştirmeyeceği için gerçek model Z'sini göster.
+    const objectZ = point(matrix, [0, 0, 0])[2];
+    ctx.fillStyle = "#e4efff";
+    ctx.font = "10px Arial, sans-serif";
+    ctx.fillText(`Konum z = ${fmt(objectZ)}`, x + 10, y + 29);
     const start = { x: x + 30, y: y + 43 };
     const end = { x: x + boxWidth - 28, y: y + 34 };
     lineSegment(start, end, "#5189ff", 2.5);
+    // Yakın +Z solda, uzak -Z sağda. İşaret -4..4 model birimi için sınırlanır.
+    const t = Math.min(1, Math.max(0, (4 - objectZ) / 8));
+    const markerX = start.x + (end.x - start.x) * t;
+    const markerY = start.y + (end.y - start.y) * t;
+    ctx.beginPath();
+    ctx.arc(markerX, markerY, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.strokeStyle = "#5189ff";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     const angle = Math.atan2(end.y - start.y, end.x - start.x);
     for (const delta of [-0.5, 0.5]) {
       ctx.beginPath();
@@ -245,22 +274,66 @@ export function initCubeTransform(
       })
       .filter((f) => f.visible)
       .sort((a, b) => b.depth - a.depth);
-    ctx.lineJoin = "round";
+    // Görünür yüzlerin köşe normalleri ortalanır: Gouraud ve Phong aynı
+    // normal verisini kullanır, yalnızca aydınlatmanın hesaplandığı nokta değişir.
+    const vertexNormals = vertices.map(() => [0, 0, 0]);
+    const faceNormals = faces.map((f) => {
+      const [p0, p1, p2] = f.ids.map((i) => points[i]);
+      const n = normalize3(cross(minus(p1, p0), minus(p2, p0))
+        .map((v) => v * winding));
+      for (const id of f.ids) vertexNormals[id] = plus(vertexNormals[id], n);
+      return n;
+    });
+    const smoothNormals = vertexNormals.map((n) => normalize3(n));
+    const sx = shadeCanvas.width / width;
+    const sy = shadeCanvas.height / height;
+    const triangles = [];
+    for (const f of painted) {
+      // painted ...f nesnesi özgün ids dizisine referans tutar.
+      const normalIdx = faces.findIndex((original) => original.ids === f.ids);
+      const faceNormal = faceNormals[normalIdx];
+      for (const ids of [[f.ids[0], f.ids[1], f.ids[2]],
+                         [f.ids[0], f.ids[2], f.ids[3]]]) {
+        triangles.push({
+          screen: ids.map((i) => ({
+            x: projections[i].x * sx,
+            y: projections[i].y * sy,
+            d: projections[i].d,
+          })),
+          points: ids.map((i) => points[i]),
+          normals: ids.map((i) => smoothNormals[i]),
+          faceNormal,
+          rgb: parseHexColor(f.color),
+        });
+      }
+    }
+    const pixelData = rasterizeTriangles({
+      width: shadeCanvas.width,
+      height: shadeCanvas.height,
+      triangles,
+      mode: shadingMode,
+      cameraPosition: c.pos,
+      viewDirection: ortho ? c.forward.map((v) => -v) : null,
+      perspective: !ortho,
+      lightIntensity,
+      shininess,
+    });
+    const image = shadeCtx.createImageData(shadeCanvas.width, shadeCanvas.height);
+    image.data.set(pixelData);
+    shadeCtx.putImageData(image, 0, 0);
+    ctx.drawImage(shadeCanvas, 0, 0, width, height);
+    // Kenarlar hafif vurgulu kalır; 3B küpün keskin geometrisi korunur.
+    ctx.lineJoin = 'round';
     for (const f of painted) {
       ctx.beginPath();
-      f.ids.forEach((i, n) => {
+      f.ids.forEach((i, j) => {
         const p = projections[i];
-        if (n === 0) ctx.moveTo(p.x, p.y);
+        if (j === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
       });
       ctx.closePath();
-      ctx.fillStyle = f.color;
-      ctx.shadowColor = f.color;
-      ctx.shadowBlur = 15;
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = "rgba(235,244,255,.28)";
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(235,244,255,.20)';
+      ctx.lineWidth = 1.1;
       ctx.stroke();
     }
     drawDepthGuide();
@@ -271,6 +344,10 @@ export function initCubeTransform(
     height = Math.max(1, host.clientHeight);
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
+    // Yazılım rasterizer'ının maliyetini sınırlamak için çözünürlüğü kapat.
+    const shadingResolution = Math.min(1, 900 / width, 550 / height);
+    shadeCanvas.width = Math.max(1, Math.round(width * shadingResolution));
+    shadeCanvas.height = Math.max(1, Math.round(height * shadingResolution));
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     render();
   }
@@ -357,7 +434,12 @@ export function initCubeTransform(
     act(() => {
       const [x, y, z] = getNums("rx", "ry", "rz");
       const p = $("#arbitrary").checked ? getNums("px", "py", "pz") : [0, 0, 0];
-      apply(rotate(x, y, z, p), `Döndürme (${x}°, ${y}°, ${z}°)`);
+      // + açı: eksenin pozitif ucundan orijine bakıldığında saat yönü.
+      // math.js standart sağ-el matrislerini korur; yalnızca UI girişinin işareti çevrilir.
+      apply(
+        rotate(-x, -y, -z, p),
+        `Saat yönünde döndürme (${x}°, ${y}°, ${z}°)`,
+      );
     }),
   );
   $("#arbitrary").addEventListener("change", (e) => {
@@ -403,7 +485,42 @@ export function initCubeTransform(
       );
     }),
   );
+  const shadingInfo = {
+    flat: 'Flat: Her yüz için tek aydınlatma rengi (mevcut düz yüzey).',
+    gouraud: 'Gouraud: Aydınlatma köşelerde hesaplanır, renk yüzeye yayılır.',
+    phong: 'Phong: Normal vektörleri enterpole edilir, ışık her pikselde hesaplanır.',
+  };
+  function updateShadingUi() {
+    for (const mode of ['flat', 'gouraud', 'phong']) {
+      const btn = $(`#shading-${mode}-btn`);
+      btn.setAttribute('aria-pressed', String(shadingMode === mode));
+      btn.classList.toggle('is-active', shadingMode === mode);
+    }
+    $('#shading-description').textContent = shadingInfo[shadingMode];
+    $('#light-intensity-value').textContent = lightIntensity.toFixed(1);
+    $('#shininess-value').textContent = String(shininess);
+    $('#shininess').disabled = shadingMode === 'flat';
+  }
+  for (const mode of ['flat', 'gouraud', 'phong']) {
+    $(`#shading-${mode}-btn`).addEventListener('click', () => {
+      shadingMode = mode;
+      updateShadingUi();
+      render();
+      message(`Gölgelendirme: ${mode === 'flat' ? 'Flat' : mode === 'phong' ? 'Phong' : 'Gouraud'}`);
+    });
+  }
+  $('#light-intensity').addEventListener('input', (event) => {
+    lightIntensity = Number(event.target.value);
+    updateShadingUi();
+    render();
+  });
+  $('#shininess').addEventListener('input', (event) => {
+    shininess = Number(event.target.value);
+    updateShadingUi();
+    render();
+  });
   function updateOptions() {
+    updateShadingUi();
     $("#wireframe-label").textContent = wire ? "Tel kafes" : "Katı yüzey";
     $("#projection-label").textContent = ortho ? "Ortografik" : "Perspektif";
     $("#axes-label").textContent = axesOn ? "Açık" : "Kapalı";
@@ -460,6 +577,11 @@ export function initCubeTransform(
     wire = false;
     axesOn = true;
     ortho = initialProjection === "orthographic";
+    shadingMode = initialMode;
+    lightIntensity = 1;
+    shininess = 48;
+    $('#light-intensity').value = '1';
+    $('#shininess').value = '48';
     for (const id of ["tx", "ty", "tz", "rx", "ry", "rz", "px", "py", "pz"])
       $("#" + id).value = 0;
     for (const id of ["sx", "sy", "sz"]) $("#" + id).value = 1;
