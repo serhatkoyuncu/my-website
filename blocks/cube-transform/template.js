@@ -14,8 +14,6 @@ export const template = String.raw`<header class="app-header">
         <aside class="controls-panel" aria-label="Dönüşüm kontrol paneli">
           <div class="panel-intro">
             <span class="eyebrow">KONTROL PANELİ</span>
-            <h2 class="controls-title">Options <span> / Seçenekler</span></h2>
-            <p>Değerleri girin ve dönüşümü uygulayarak 3B küpü inceleyin.</p>
           </div>
 
           <section class="tool-section" aria-labelledby="translation-title">

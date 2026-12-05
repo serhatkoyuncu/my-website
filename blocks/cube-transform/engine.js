@@ -40,8 +40,8 @@ export function initCubeTransform(
   host.prepend(canvas);
   const ctx = canvas.getContext("2d");
   // Shading tamponu CSS piksel ölçeğinde ayrı çizilir, sonra HiDPI canvas'a taşınır.
-  const shadeCanvas = document.createElement('canvas');
-  const shadeCtx = shadeCanvas.getContext('2d');
+  const shadeCanvas = document.createElement("canvas");
+  const shadeCtx = shadeCanvas.getContext("2d");
   const status = $("#canvas-status");
 
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -104,8 +104,8 @@ export function initCubeTransform(
     pitch = 0,
     radius = 8,
     orthoZoom = 1;
-  const shadingModes = new Set(['flat', 'gouraud', 'phong']);
-  let shadingMode = shadingModes.has(initialShading) ? initialShading : 'phong';
+  const shadingModes = new Set(["flat", "gouraud", "phong"]);
+  let shadingMode = shadingModes.has(initialShading) ? initialShading : "phong";
   const initialMode = shadingMode;
   let lightIntensity = 1;
   let shininess = 48;
@@ -279,8 +279,9 @@ export function initCubeTransform(
     const vertexNormals = vertices.map(() => [0, 0, 0]);
     const faceNormals = faces.map((f) => {
       const [p0, p1, p2] = f.ids.map((i) => points[i]);
-      const n = normalize3(cross(minus(p1, p0), minus(p2, p0))
-        .map((v) => v * winding));
+      const n = normalize3(
+        cross(minus(p1, p0), minus(p2, p0)).map((v) => v * winding),
+      );
       for (const id of f.ids) vertexNormals[id] = plus(vertexNormals[id], n);
       return n;
     });
@@ -292,8 +293,10 @@ export function initCubeTransform(
       // painted ...f nesnesi özgün ids dizisine referans tutar.
       const normalIdx = faces.findIndex((original) => original.ids === f.ids);
       const faceNormal = faceNormals[normalIdx];
-      for (const ids of [[f.ids[0], f.ids[1], f.ids[2]],
-                         [f.ids[0], f.ids[2], f.ids[3]]]) {
+      for (const ids of [
+        [f.ids[0], f.ids[1], f.ids[2]],
+        [f.ids[0], f.ids[2], f.ids[3]],
+      ]) {
         triangles.push({
           screen: ids.map((i) => ({
             x: projections[i].x * sx,
@@ -318,12 +321,15 @@ export function initCubeTransform(
       lightIntensity,
       shininess,
     });
-    const image = shadeCtx.createImageData(shadeCanvas.width, shadeCanvas.height);
+    const image = shadeCtx.createImageData(
+      shadeCanvas.width,
+      shadeCanvas.height,
+    );
     image.data.set(pixelData);
     shadeCtx.putImageData(image, 0, 0);
     ctx.drawImage(shadeCanvas, 0, 0, width, height);
     // Kenarlar hafif vurgulu kalır; 3B küpün keskin geometrisi korunur.
-    ctx.lineJoin = 'round';
+    ctx.lineJoin = "round";
     for (const f of painted) {
       ctx.beginPath();
       f.ids.forEach((i, j) => {
@@ -332,7 +338,7 @@ export function initCubeTransform(
         else ctx.lineTo(p.x, p.y);
       });
       ctx.closePath();
-      ctx.strokeStyle = 'rgba(235,244,255,.20)';
+      ctx.strokeStyle = "rgba(235,244,255,.20)";
       ctx.lineWidth = 1.1;
       ctx.stroke();
     }
@@ -486,35 +492,38 @@ export function initCubeTransform(
     }),
   );
   const shadingInfo = {
-    flat: 'Flat: Her yüz için tek aydınlatma rengi (mevcut düz yüzey).',
-    gouraud: 'Gouraud: Aydınlatma köşelerde hesaplanır, renk yüzeye yayılır.',
-    phong: 'Phong: Normal vektörleri enterpole edilir, ışık her pikselde hesaplanır.',
+    flat: "Flat: Her yüz için tek aydınlatma rengi (mevcut düz yüzey).",
+    gouraud: "Gouraud: Aydınlatma köşelerde hesaplanır, renk yüzeye yayılır.",
+    phong:
+      "Phong: Normal vektörleri enterpole edilir, ışık her pikselde hesaplanır.",
   };
   function updateShadingUi() {
-    for (const mode of ['flat', 'gouraud', 'phong']) {
+    for (const mode of ["flat", "gouraud", "phong"]) {
       const btn = $(`#shading-${mode}-btn`);
-      btn.setAttribute('aria-pressed', String(shadingMode === mode));
-      btn.classList.toggle('is-active', shadingMode === mode);
+      btn.setAttribute("aria-pressed", String(shadingMode === mode));
+      btn.classList.toggle("is-active", shadingMode === mode);
     }
-    $('#shading-description').textContent = shadingInfo[shadingMode];
-    $('#light-intensity-value').textContent = lightIntensity.toFixed(1);
-    $('#shininess-value').textContent = String(shininess);
-    $('#shininess').disabled = shadingMode === 'flat';
+    $("#shading-description").textContent = shadingInfo[shadingMode];
+    $("#light-intensity-value").textContent = lightIntensity.toFixed(1);
+    $("#shininess-value").textContent = String(shininess);
+    $("#shininess").disabled = shadingMode === "flat";
   }
-  for (const mode of ['flat', 'gouraud', 'phong']) {
-    $(`#shading-${mode}-btn`).addEventListener('click', () => {
+  for (const mode of ["flat", "gouraud", "phong"]) {
+    $(`#shading-${mode}-btn`).addEventListener("click", () => {
       shadingMode = mode;
       updateShadingUi();
       render();
-      message(`Gölgelendirme: ${mode === 'flat' ? 'Flat' : mode === 'phong' ? 'Phong' : 'Gouraud'}`);
+      message(
+        `Gölgelendirme: ${mode === "flat" ? "Flat" : mode === "phong" ? "Phong" : "Gouraud"}`,
+      );
     });
   }
-  $('#light-intensity').addEventListener('input', (event) => {
+  $("#light-intensity").addEventListener("input", (event) => {
     lightIntensity = Number(event.target.value);
     updateShadingUi();
     render();
   });
-  $('#shininess').addEventListener('input', (event) => {
+  $("#shininess").addEventListener("input", (event) => {
     shininess = Number(event.target.value);
     updateShadingUi();
     render();
@@ -580,8 +589,8 @@ export function initCubeTransform(
     shadingMode = initialMode;
     lightIntensity = 1;
     shininess = 48;
-    $('#light-intensity').value = '1';
-    $('#shininess').value = '48';
+    $("#light-intensity").value = "1";
+    $("#shininess").value = "48";
     for (const id of ["tx", "ty", "tz", "rx", "ry", "rz", "px", "py", "pz"])
       $("#" + id).value = 0;
     for (const id of ["sx", "sy", "sz"]) $("#" + id).value = 1;
