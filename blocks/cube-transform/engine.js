@@ -107,6 +107,7 @@ export function initCubeTransform(
   const shadingModes = new Set(["flat", "gouraud", "phong"]);
   let shadingMode = shadingModes.has(initialShading) ? initialShading : "phong";
   const initialMode = shadingMode;
+  let shadingWarningShown = false;
   let lightIntensity = 1;
   let shininess = 48;
   let target = [0, 0, 0];
@@ -274,60 +275,86 @@ export function initCubeTransform(
       })
       .filter((f) => f.visible)
       .sort((a, b) => b.depth - a.depth);
-    // Görünür yüzlerin köşe normalleri ortalanır: Gouraud ve Phong aynı
-    // normal verisini kullanır, yalnızca aydınlatmanın hesaplandığı nokta değişir.
-    const vertexNormals = vertices.map(() => [0, 0, 0]);
-    const faceNormals = faces.map((f) => {
-      const [p0, p1, p2] = f.ids.map((i) => points[i]);
-      const n = normalize3(
-        cross(minus(p1, p0), minus(p2, p0)).map((v) => v * winding),
-      );
-      for (const id of f.ids) vertexNormals[id] = plus(vertexNormals[id], n);
-      return n;
-    });
-    const smoothNormals = vertexNormals.map((n) => normalize3(n));
-    const sx = shadeCanvas.width / width;
-    const sy = shadeCanvas.height / height;
-    const triangles = [];
+    // Her kare önce görünür yüzlerin güvenli düz-renk çizimi yapılır.
+    // Shading modülü bir hata üretse bile küp kaybolmaz.
+    ctx.lineJoin = "round";
     for (const f of painted) {
-      // painted ...f nesnesi özgün ids dizisine referans tutar.
-      const normalIdx = faces.findIndex((original) => original.ids === f.ids);
-      const faceNormal = faceNormals[normalIdx];
-      for (const ids of [
-        [f.ids[0], f.ids[1], f.ids[2]],
-        [f.ids[0], f.ids[2], f.ids[3]],
-      ]) {
-        triangles.push({
-          screen: ids.map((i) => ({
-            x: projections[i].x * sx,
-            y: projections[i].y * sy,
-            d: projections[i].d,
-          })),
-          points: ids.map((i) => points[i]),
-          normals: ids.map((i) => smoothNormals[i]),
-          faceNormal,
-          rgb: parseHexColor(f.color),
-        });
+      ctx.beginPath();
+      f.ids.forEach((i, j) => {
+        const p = projections[i];
+        if (j === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = f.color;
+      ctx.fill();
+    }
+
+    try {
+      // Görünür yüzlerin köşe normalleri ortalanır: Gouraud ve Phong aynı
+      // normal verisini kullanır, yalnızca aydınlatmanın hesaplandığı nokta değişir.
+      const vertexNormals = vertices.map(() => [0, 0, 0]);
+      const faceNormals = faces.map((f) => {
+        const [p0, p1, p2] = f.ids.map((i) => points[i]);
+        const n = normalize3(
+          cross(minus(p1, p0), minus(p2, p0)).map((v) => v * winding),
+        );
+        for (const id of f.ids) vertexNormals[id] = plus(vertexNormals[id], n);
+        return n;
+      });
+      const smoothNormals = vertexNormals.map((n) => normalize3(n));
+      const sx = shadeCanvas.width / width;
+      const sy = shadeCanvas.height / height;
+      const triangles = [];
+      for (const f of painted) {
+        // painted ...f nesnesi özgün ids dizisine referans tutar.
+        const normalIdx = faces.findIndex((original) => original.ids === f.ids);
+        const faceNormal = faceNormals[normalIdx];
+        for (const ids of [
+          [f.ids[0], f.ids[1], f.ids[2]],
+          [f.ids[0], f.ids[2], f.ids[3]],
+        ]) {
+          triangles.push({
+            screen: ids.map((i) => ({
+              x: projections[i].x * sx,
+              y: projections[i].y * sy,
+              d: projections[i].d,
+            })),
+            points: ids.map((i) => points[i]),
+            normals: ids.map((i) => smoothNormals[i]),
+            faceNormal,
+            rgb: parseHexColor(f.color),
+          });
+        }
+      }
+      const pixelData = rasterizeTriangles({
+        width: shadeCanvas.width,
+        height: shadeCanvas.height,
+        triangles,
+        mode: shadingMode,
+        cameraPosition: c.pos,
+        viewDirection: ortho ? c.forward.map((v) => -v) : null,
+        perspective: !ortho,
+        lightIntensity,
+        shininess,
+      });
+      const image = shadeCtx.createImageData(
+        shadeCanvas.width,
+        shadeCanvas.height,
+      );
+      image.data.set(pixelData);
+      shadeCtx.putImageData(image, 0, 0);
+      ctx.drawImage(shadeCanvas, 0, 0, width, height);
+    } catch (error) {
+      // Canvas 2D yine de küpün düz renkli yüzeylerini göstermeye devam eder.
+      if (!shadingWarningShown) {
+        console.warn(
+          "[cube-transform] Shading başarısız; Flat çizim korundu:",
+          error,
+        );
+        shadingWarningShown = true;
       }
     }
-    const pixelData = rasterizeTriangles({
-      width: shadeCanvas.width,
-      height: shadeCanvas.height,
-      triangles,
-      mode: shadingMode,
-      cameraPosition: c.pos,
-      viewDirection: ortho ? c.forward.map((v) => -v) : null,
-      perspective: !ortho,
-      lightIntensity,
-      shininess,
-    });
-    const image = shadeCtx.createImageData(
-      shadeCanvas.width,
-      shadeCanvas.height,
-    );
-    image.data.set(pixelData);
-    shadeCtx.putImageData(image, 0, 0);
-    ctx.drawImage(shadeCanvas, 0, 0, width, height);
     // Kenarlar hafif vurgulu kalır; 3B küpün keskin geometrisi korunur.
     ctx.lineJoin = "round";
     for (const f of painted) {
