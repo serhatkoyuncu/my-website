@@ -1,131 +1,110 @@
 import { addInViewAnimationToSingleElement } from "./helpers.js";
 
-const sendEmailInfo = {
-  send: function (a) {
-    return new Promise(function (n, e) {
-      (a.nocache = Math.floor(1e6 * Math.random() + 1)), (a.Action = "Send");
-      var t = JSON.stringify(a);
-      sendEmailInfo.ajaxPost(
-        "https://smtpjs.com/v3/smtpjs.aspx?",
-        t,
-        function (e) {
-          n(e);
-        }
-      );
-    });
-  },
-  ajaxPost: function (e, n, t) {
-    var a = sendEmailInfo.createCORSRequest("POST", e);
-    a.setRequestHeader("Content-type", "application/x-www-form-urlencoded"),
-      (a.onload = function () {
-        var e = a.responseText;
-        null != t && t(e);
-      }),
-      a.send(n);
-  },
-  ajax: function (e, n) {
-    var t = sendEmailInfo.createCORSRequest("GET", e);
-    (t.onload = function () {
-      var e = t.responseText;
-      null != n && n(e);
-    }),
-      t.send();
-  },
-  createCORSRequest: function (e, n) {
-    var t = new XMLHttpRequest();
-    return (
-      "withCredentials" in t
-        ? t.open(e, n, !0)
-        : "undefined" != typeof XDomainRequest
-        ? (t = new XDomainRequest()).open(e, n)
-        : (t = null),
-      t
-    );
-  },
+// EmailJS Dashboard > Email Services, Email Templates ve Account sayfalarından alın.
+// PUBLIC_KEY tarayıcı için tasarlanmış bir anahtardır; SMTP şifresi veya özel API anahtarı değildir.
+const EMAILJS = {
+  serviceId: "service_6l3h0ds",
+  templateId: "template_4tvqbo7",
+  publicKey: "UG63NWdNgX7TReRoA",
 };
 
 function createSelect(fd) {
   const select = document.createElement("select");
   select.id = fd.Field;
+  select.name = fd.Field;
   if (fd.Placeholder) {
     const ph = document.createElement("option");
     ph.textContent = fd.Placeholder;
-    ph.setAttribute("selected", "");
-    ph.setAttribute("disabled", "");
+    ph.value = "";
+    ph.selected = true;
+    ph.disabled = true;
     select.append(ph);
   }
-  fd.Options.split(",").forEach((o) => {
-    const option = document.createElement("option");
-    option.textContent = o.trim();
-    option.value = o.trim();
-    select.append(option);
-  });
-  if (fd.Mandatory === "x") {
-    select.setAttribute("required", "required");
-  }
+  (fd.Options || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .forEach((o) => {
+      const option = document.createElement("option");
+      option.textContent = o;
+      option.value = o;
+      select.append(option);
+    });
+  if (fd.Mandatory === "x") select.required = true;
   return select;
 }
 
 function constructPayload(form) {
   const payload = {};
-  [...form.elements].forEach((fe) => {
-    if (fe.type === "checkbox") {
-      if (fe.checked) payload[fe.id] = fe.value;
-    } else if (fe.id) {
-      payload[fe.id] = fe.value;
-    }
+  [...form.elements].forEach((el) => {
+    if (!el.id || el.disabled) return;
+    if ((el.type === "checkbox" || el.type === "radio") && !el.checked) return;
+    payload[el.id] = el.value;
   });
   return payload;
 }
 
-async function submitForm(form) {
-  const payload = constructPayload(form);
-  payload.timestamp = new Date().toJSON();
-  const resp = await fetch(form.dataset.action, {
+async function saveFormIfConfigured(form, payload) {
+  // Yalnızca Google Docs'taki Submit satırının Placeholder sütununda
+  // gerçek bir kayıt API adresi belirtilmişse POST gönder.
+  const endpoint = form.dataset.action;
+  if (!endpoint) return;
+  const response = await fetch(endpoint, {
     method: "POST",
-    cache: "no-cache",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: payload }),
   });
-  await resp.text();
-  return payload;
+  if (!response.ok)
+    throw new Error(`Form kayıt servisi HTTP ${response.status} döndürdü.`);
+}
+
+async function sendContactEmail(payload) {
+  if (Object.values(EMAILJS).some((value) => value.startsWith("YOUR_"))) {
+    throw new Error(
+      "EmailJS serviceId, templateId ve publicKey henüz tanımlanmamış.",
+    );
+  }
+  const email = (payload.email || "").trim();
+  const subject = (payload.subject || "").trim();
+  const message = (payload.tellUsSomething || "").trim();
+  if (!email || !subject || !message) {
+    throw new Error(
+      "Email, subject veya tellUsSomething alanları eksik. Form JSON dosyasındaki Field adlarını kontrol et.",
+    );
+  }
+
+  const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      service_id: EMAILJS.serviceId,
+      template_id: EMAILJS.templateId,
+      user_id: EMAILJS.publicKey,
+      template_params: {
+        from_email: email,
+        reply_to: email,
+        subject,
+        message,
+        timestamp: new Date().toISOString(),
+      },
+    }),
+  });
+  const result = await response.text();
+  if (!response.ok) {
+    throw new Error(`EmailJS HTTP ${response.status}: ${result.slice(0, 200)}`);
+  }
+  return result;
 }
 
 function createButton(fd) {
   const button = document.createElement("button");
-  button.textContent = fd.Label;
+  button.type = fd.Type === "submit" ? "submit" : "button";
+  button.textContent = fd.Label || "Gönder";
   button.classList.add("button");
   if (fd.Type === "submit") {
-    button.addEventListener("click", async (event) => {
-      const form = button.closest("form");
-      if (fd.Placeholder) form.dataset.action = fd.Placeholder;
-      if (form.checkValidity()) {
-        event.preventDefault();
-        button.setAttribute("disabled", "");
-        await submitForm(form);
-        const payload = constructPayload(form);
-        const redirectTo = fd.Extra;
-        sendEmailInfo
-          .send({
-            SecureToken: "87d61bc9-fa68-4ae9-8253-02400551ee18",
-            // Host: "smtp.elasticemail.com",
-            // Username: "serhat_koyuncu@icloud.com",
-            // Password: "9833A40F4298DDD82086DEBD38DE6D1D7BCB",
-            To: "serhat_koyuncu@icloud.com",
-            From: "serhat_koyuncu@icloud.com",
-            Subject: "www.serhatkoyuncu.com iletişim sayfasından gelen mail",
-            Body: `
-            <h2>İletişim Maili</h2>
-            <p><b>Gönderici Email :</b> ${payload.email} <br></p>
-            <p><b>Konu :</b> ${payload.subject.toUpperCase()}<br></p>
-            <p><b>Mesaj :</b><br><i>${payload.tellUsSomething}</i></p>
-            `,
-          })
-          .then(() => (window.location.href = redirectTo));
-      }
-    });
+    if (fd.Placeholder) button.dataset.submitAction = fd.Placeholder.trim();
+    if (fd.Extra) button.dataset.redirectTo = fd.Extra.trim();
   }
   return button;
 }
@@ -140,50 +119,48 @@ function createInput(fd) {
   const input = document.createElement("input");
   input.type = fd.Type;
   input.id = fd.Field;
-  input.setAttribute("placeholder", fd.Placeholder);
-  if (fd.Mandatory === "x") {
-    input.setAttribute("required", "required");
-  }
+  input.name = fd.Field;
+  if (fd.Placeholder) input.placeholder = fd.Placeholder;
+  if (fd.Mandatory === "x") input.required = true;
   return input;
 }
 
 function createTextArea(fd) {
   const input = document.createElement("textarea");
   input.id = fd.Field;
-  input.setAttribute("rows", "6");
-  input.setAttribute("placeholder", fd.Placeholder);
-  if (fd.Mandatory === "x") {
-    input.setAttribute("required", "required");
-  }
+  input.name = fd.Field;
+  input.rows = 6;
+  if (fd.Placeholder) input.placeholder = fd.Placeholder;
+  if (fd.Mandatory === "x") input.required = true;
   return input;
 }
 
 function createLabel(fd) {
   const label = document.createElement("label");
-  label.setAttribute("for", fd.Field);
+  label.htmlFor = fd.Field;
   label.textContent = fd.Label;
-  if (fd.Mandatory === "x") {
-    label.classList.add("required");
-  }
+  if (fd.Mandatory === "x") label.classList.add("required");
   return label;
 }
 
 function applyRules(form, rules) {
   const payload = constructPayload(form);
-  rules.forEach((field) => {
-    const {
-      type,
-      condition: { key, operator, value },
-    } = field.rule;
-    if (type === "visible") {
-      if (operator === "eq") {
-        if (payload[key] === value) {
-          form.querySelector(`.${field.fieldId}`).classList.remove("hidden");
-        } else {
-          form.querySelector(`.${field.fieldId}`).classList.add("hidden");
+  rules.forEach(({ selector, rule }) => {
+    const target = form.querySelector(selector);
+    if (!target || rule.type !== "visible" || rule.condition?.operator !== "eq")
+      return;
+    const visible = payload[rule.condition.key] === rule.condition.value;
+    target.classList.toggle("hidden", !visible);
+    target.querySelectorAll("input,select,textarea").forEach((field) => {
+      if (!visible) {
+        if (field.dataset.originalRequired === undefined) {
+          field.dataset.originalRequired = String(field.required);
         }
+        field.required = false;
+      } else if (field.dataset.originalRequired !== undefined) {
+        field.required = field.dataset.originalRequired === "true";
       }
-    }
+    });
   });
 }
 
@@ -191,32 +168,94 @@ function fill(form) {
   const { action } = form.dataset;
   if (action === "/tools/bot/register-form") {
     const loc = new URL(window.location.href);
-    form.querySelector("#owner").value = loc.searchParams.get("owner") || "";
-    form.querySelector("#installationId").value =
-      loc.searchParams.get("id") || "";
+    const owner = form.querySelector("#owner");
+    const installationId = form.querySelector("#installationId");
+    if (owner) owner.value = loc.searchParams.get("owner") || "";
+    if (installationId) installationId.value = loc.searchParams.get("id") || "";
   }
 }
 
+function addSubmitListener(form) {
+  const status = document.createElement("p");
+  status.className = "form-submit-status";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  form.append(status);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+
+    const submit = form.querySelector('button[type="submit"]');
+    if (!submit || submit.disabled) return;
+    const payload = constructPayload(form);
+    payload.timestamp = new Date().toISOString();
+
+    submit.disabled = true;
+    status.textContent = "Mesaj gönderiliyor…";
+    try {
+      await sendContactEmail(payload);
+      status.textContent = "Mesajınız e-posta olarak gönderildi.";
+      let saved = true;
+      try {
+        await saveFormIfConfigured(form, payload);
+      } catch (error) {
+        saved = false;
+        console.error("İsteğe bağlı form kaydı başarısız:", error);
+        status.textContent =
+          "E-posta gönderildi, ancak form kaydı başarısız oldu.";
+      }
+      if (saved) {
+        const redirectTo = submit.dataset.redirectTo;
+        if (redirectTo) {
+          const destination = new URL(redirectTo, window.location.origin);
+          // Google Docs'tan gelen dış URL'lere yönlendirmeyi sınırla.
+          if (destination.origin === window.location.origin) {
+            window.location.assign(destination.href);
+          } else {
+            status.textContent =
+              "Mesaj gönderildi. Yönlendirme adresi site dışı olduğu için atlandı.";
+          }
+        } else {
+          form.reset();
+        }
+      }
+    } catch (error) {
+      console.error("E-posta gönderilemedi:", error);
+      status.textContent = `Mesaj gönderilemedi: ${error.message}`;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+}
+
 export async function createForm(formURL) {
-  const { pathname } = new URL(formURL);
-  const resp = await fetch(pathname);
-  const json = await resp.json();
+  const url = new URL(formURL, window.location.origin);
+  const response = await fetch(url.pathname);
+  if (!response.ok)
+    throw new Error(`Form JSON yüklenemedi: HTTP ${response.status}`);
+  const json = await response.json();
+  if (!Array.isArray(json.data))
+    throw new Error("Form JSON içinde data dizisi yok.");
+
   const form = document.createElement("form");
   const rules = [];
-  // eslint-disable-next-line prefer-destructuring
-  form.dataset.action = pathname.split(".json")[0];
+  const sourcePath = url.pathname.replace(/\.json$/, "");
+  form.dataset.source = sourcePath;
+  // Bot formu için önceki davranış korunur; form kaydı için varsayılan
+  // action /form.json yolundan türetilmez, Submit.Placeholder beklenir.
+  if (sourcePath === "/tools/bot/register-form")
+    form.dataset.action = sourcePath;
+
   json.data.forEach((fd, index) => {
-    fd.Type = fd.Type || "text";
+    const type = fd.Type || "text";
     const fieldWrapper = document.createElement("div");
     const style = fd.Style ? ` form-${fd.Style}` : "";
-    const fieldId = `form-${fd.Type}-wrapper${style}`;
-    fieldWrapper.className = fieldId;
-    fieldWrapper.classList.add("field-wrapper");
-    fieldWrapper.classList.add(`grid-item-${index + 1}`);
-    switch (fd.Type) {
+    fieldWrapper.className = `form-${type}-wrapper${style}`;
+    fieldWrapper.classList.add("field-wrapper", `grid-item-${index + 1}`);
+    switch (type) {
       case "select":
-        fieldWrapper.append(createLabel(fd));
-        fieldWrapper.append(createSelect(fd));
+        fieldWrapper.append(createLabel(fd), createSelect(fd));
         break;
       case "heading":
         fieldWrapper.append(createHeading(fd, "h3"));
@@ -225,27 +264,30 @@ export async function createForm(formURL) {
         fieldWrapper.append(createHeading(fd, "p"));
         break;
       case "checkbox":
-        fieldWrapper.append(createInput(fd));
-        fieldWrapper.append(createLabel(fd));
+        fieldWrapper.append(createInput(fd), createLabel(fd));
         break;
       case "text-area":
-        fieldWrapper.append(createLabel(fd));
-        fieldWrapper.append(createTextArea(fd));
+        fieldWrapper.append(createLabel(fd), createTextArea(fd));
         break;
-      case "submit":
-        fieldWrapper.append(createButton(fd));
+      case "submit": {
+        const button = createButton(fd);
+        if (button.dataset.submitAction)
+          form.dataset.action = button.dataset.submitAction;
+        fieldWrapper.append(button);
         break;
+      }
       default:
-        fieldWrapper.append(createLabel(fd));
-        fieldWrapper.append(createInput(fd));
+        fieldWrapper.append(createLabel(fd), createInput(fd));
     }
 
     if (fd.Rules) {
       try {
-        rules.push({ fieldId, rule: JSON.parse(fd.Rules) });
-      } catch (e) {
-        // eslint-disable-next-line no-console
-        console.warn(`Invalid Rule ${fd.Rules}: ${e}`);
+        rules.push({
+          selector: `.grid-item-${index + 1}`,
+          rule: JSON.parse(fd.Rules),
+        });
+      } catch (error) {
+        console.warn("Geçersiz form kuralı:", fd.Rules, error);
       }
     }
     form.append(fieldWrapper);
@@ -254,6 +296,7 @@ export async function createForm(formURL) {
   form.addEventListener("change", () => applyRules(form, rules));
   applyRules(form, rules);
   fill(form);
+  addSubmitListener(form);
   return form;
 }
 
@@ -261,6 +304,14 @@ export default async function decorate(block) {
   const form = block.querySelector('a[href$=".json"]');
   addInViewAnimationToSingleElement(block, "fade-up");
   if (form) {
-    form.replaceWith(await createForm(form.href));
+    try {
+      form.replaceWith(await createForm(form.href));
+    } catch (error) {
+      console.error("İletişim formu oluşturulamadı:", error);
+      const warning = document.createElement("p");
+      warning.textContent =
+        "Form şu anda yüklenemiyor. Lütfen daha sonra tekrar deneyin.";
+      form.replaceWith(warning);
+    }
   }
 }
