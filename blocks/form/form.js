@@ -4,7 +4,8 @@ import { addInViewAnimationToSingleElement } from "./helpers.js";
 // PUBLIC_KEY tarayıcı için tasarlanmış bir anahtardır; SMTP şifresi veya özel API anahtarı değildir.
 const EMAILJS = {
   serviceId: "service_6l3h0ds",
-  templateId: "template_4tvqbo7",
+  // templateId: "template_4tvqbo7",
+  templateId: "template_04bze0b",
   publicKey: "UG63NWdNgX7TReRoA",
 };
 
