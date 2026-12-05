@@ -65,13 +65,14 @@ async function sendContactEmail(payload) {
       "EmailJS serviceId, templateId ve publicKey henüz tanımlanmamış.",
     );
   }
+  // Google Docs/Sheets JSON alanları: firstName, email, subject, tellUsSomething.
+  // tellUsSomething kaynağında Mandatory boş; bu nedenle isteğe bağlıdır.
+  const firstName = (payload.firstName || "").trim();
   const email = (payload.email || "").trim();
   const subject = (payload.subject || "").trim();
   const message = (payload.tellUsSomething || "").trim();
-  if (!email || !subject || !message) {
-    throw new Error(
-      "Email, subject veya tellUsSomething alanları eksik. Form JSON dosyasındaki Field adlarını kontrol et.",
-    );
+  if (!firstName || !email || !subject) {
+    throw new Error("İsim, e-posta ve konu alanlarını doldurun.");
   }
 
   const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
@@ -82,11 +83,13 @@ async function sendContactEmail(payload) {
       template_id: EMAILJS.templateId,
       user_id: EMAILJS.publicKey,
       template_params: {
+        from_name: firstName,
+        first_name: firstName,
         from_email: email,
         reply_to: email,
         subject,
-        message,
-        timestamp: new Date().toISOString(),
+        message, // Boş olabilir: JSON'da Mandatory belirtilmemiş.
+        timestamp: payload.timestamp || new Date().toISOString(),
       },
     }),
   });
@@ -115,13 +118,39 @@ function createHeading(fd, el) {
   return heading;
 }
 
+// Google Sheets'teki "text-field" HTML input türü değildir. "Format: email"
+// hatalı olarak firstName ve subject için de yazılmış olduğundan bu üç alanın
+// tipini gerçek Field anahtarına göre belirliyoruz.
+function getInputType(fd) {
+  const field = (fd.Field || "").trim().toLowerCase();
+  if (field === "email") return "email";
+  const declared = (fd.Type || "text").trim().toLowerCase();
+  if (declared === "text-field") return "text";
+  const supported = new Set([
+    "text",
+    "email",
+    "tel",
+    "url",
+    "number",
+    "date",
+    "time",
+    "password",
+    "hidden",
+    "checkbox",
+    "radio",
+  ]);
+  return supported.has(declared) ? declared : "text";
+}
+
 function createInput(fd) {
   const input = document.createElement("input");
-  input.type = fd.Type;
+  input.type = getInputType(fd);
   input.id = fd.Field;
   input.name = fd.Field;
   if (fd.Placeholder) input.placeholder = fd.Placeholder;
   if (fd.Mandatory === "x") input.required = true;
+  if (fd.Field === "firstName") input.autocomplete = "given-name";
+  if (fd.Field === "email") input.autocomplete = "email";
   return input;
 }
 
@@ -189,6 +218,19 @@ function addSubmitListener(form) {
     const submit = form.querySelector('button[type="submit"]');
     if (!submit || submit.disabled) return;
     const payload = constructPayload(form);
+    // required="required" tek başına yalnızca boş değeri yakalar. Sadece
+    // boşluklardan oluşan isim/konu girişini de reddediyoruz.
+    for (const fieldName of ["firstName", "subject"]) {
+      const element = form.elements.namedItem(fieldName);
+      if (element && !String(element.value).trim()) {
+        element.setCustomValidity("Bu alanı doldurun.");
+        element.reportValidity();
+        element.addEventListener("input", () => element.setCustomValidity(""), {
+          once: true,
+        });
+        return;
+      }
+    }
     payload.timestamp = new Date().toISOString();
 
     submit.disabled = true;
